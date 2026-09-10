@@ -57,6 +57,9 @@ class ContractParser:
                 current_pid = pid
                 current_level = int(level)
 
+                if ',' in executable:
+                    executable = executable.split(',')[0].strip()
+
                 self.processes[pid] = ProcessInfo(
                     pid=pid,
                     executable=executable,
@@ -429,9 +432,11 @@ class ContractParser:
                 
                 # example
                 # join([template("small.fasta.{x}.out") for x in range(ceil(TOTAL_SEQ/SEQ_PER_SPLIT))])
+                # template("raw_j/2mass-atlas-{a}.{b}fits") for a in [1,2,3] for b in [4,5]
                 if varmap:
                     for var, minmax in varmap.items():
-                        self.expr = ''.join([self.expr, f' for {var} in range({minmax[0]}, {minmax[1]}+1) '])
+                        # self.expr = ''.join([self.expr, f' for {var} in range({minmax[0]}, {minmax[1]}+1) '])
+                        self.expr = ''.join([self.expr, f' for {var} in {minmax}'])
                     #self.expr = 'join([' + self.expr + '])'
 
             
@@ -456,7 +461,7 @@ class ContractParser:
                 inputs = rule['inputs']
 
                 new_outputs = []
-                for i, o in enumerate(outputs):
+                for o in outputs:
                     if any(o in r['inputs'] for r in jx_workflow['rules']):
                         new_outputs.append(o)
                 if new_outputs == [] and inputs == []:
@@ -483,36 +488,22 @@ class ContractParser:
         if pipe_rw_pairs != []:
 
             for (w, r) in pipe_rw_pairs:
-                jx_workflow['rules'].remove(w)
-                jx_workflow['rules'].remove(r)
+                if w in jx_workflow['rules']:
+                    jx_workflow['rules'].remove(w)
+                if r in jx_workflow['rules']:
+                    jx_workflow['rules'].remove(r)
 
                 r['command'] = w['command'] + ' | ' + r['command']
                 r['inputs'] += w['inputs']
                 r['outputs'] += w['outputs']
 
             for (w, r) in pipe_rw_pairs:
-                r['inputs'].remove(next(i for i in r['inputs'] if 'pipe' in i))
-                r['outputs'].remove(next(o for o in r['outputs'] if 'pipe' in o))
                 jx_workflow['rules'].append(r)
 
-
-        if name_comprehension:
-            # map of k,v for defines
-            task_vars = {}
-            count_rules = {}
-            # replace names with variables. Add to defines when applicable
-            for rule in jx_workflow['rules']:
-                # replace command with template + define
-                command = rule['command'].strip('"')
-                executable = command.split()[0]
-        
-                name = varname_from_command(executable)
-                args = command_args(command)
-
-                # swap command and args with variables
-                rule['command'] = JxTemplate(swap_for_var(command, args, name))
-
-                # the executable may appea
+        # remove all pipe dependencies
+        for rule in jx_workflow['rules']:
+            rule['inputs'] = [i for i in rule['inputs'] if 'pipe' not in i]
+            rule['outputs'] = [o for o in rule['outputs'] if 'pipe' not in o]
 
 
         if name_comprehension:
@@ -529,17 +520,17 @@ class ContractParser:
                 args = command_args(command)
 
                 # swap command and args with variables
-                rule['command'] = JxTemplate(swap_for_var(command, args, name))
+                #rule['command'] = JxTemplate(swap_for_var(command, args, name))
 
                 # the executable may appear more than once with different arguments.
                 # we will remove the duplicate tasks and add an expression to represent them
-                count_rules[name] = count_rules.get(name, []) + [rule]
+                #count_rules[name] = count_rules.get(name, []) + [rule]
                 
-                if task_vars.get(name + '_ARGLIST'):
-                    args = task_vars[name + '_ARGLIST'] + [args]
+                #if task_vars.get(name + '_ARGLIST'):
+                #    args = task_vars[name + '_ARGLIST'] + [args]
 
-                task_vars[name] = executable
-                task_vars[name + '_ARGLIST'] = [args]
+                #task_vars[name] = executable
+                #task_vars[name + '_ARGLIST'] = [args]
 
                 # inverse pattern files
                 const_inputs, expr_inputs, input_varmap = inverse_pattern_jx_expr(rule['inputs'])
@@ -549,17 +540,21 @@ class ContractParser:
                 expr_outputs_templated = [JxTemplate(e, varmap=output_varmap[e]) for e in expr_outputs]
 
                 # the same goes for multiple i/o lists
-                if task_vars.get(name + '_INPUTS'):
-                    expr_inputs_templated = task_vars[name + '_INPUTS'] + [const_inputs + expr_inputs_templated]
+                #if task_vars.get(name + '_INPUTS'):
+                #    expr_inputs_templated = task_vars[name + '_INPUTS'] + [const_inputs + expr_inputs_templated]
 
-                if task_vars.get(name + '_OUTPUTS'):
-                    expr_outputs_templated = task_vars[name + '_OUTPUTS'] + [const_outputs + expr_outputs_templated]
+                #if task_vars.get(name + '_OUTPUTS'):
+                #    expr_outputs_templated = task_vars[name + '_OUTPUTS'] + [const_outputs + expr_outputs_templated]
                     
-                task_vars[name + '_INPUTS'] = [const_inputs + expr_inputs_templated]
-                task_vars[name + '_OUTPUTS'] = [const_outputs + expr_outputs_templated]
+                # task_vars[name + '_INPUTS'] = [const_inputs + expr_inputs_templated]
+                # task_vars[name + '_OUTPUTS'] = [const_outputs + expr_outputs_templated]
 
-                rule['inputs'] = JxExpr(f'{{{name}_INPUTS}}')
-                rule['outputs'] = JxExpr(f'{{{name}_OUTPUTS}}')
+                rule['inputs'] = [const_inputs + expr_inputs_templated]#JxExpr(f'{{{name}_INPUTS}}')
+                rule['outputs'] = [const_outputs + expr_outputs_templated]#JxExpr(f'{{{name}_OUTPUTS}}')
+
+                from itertools import chain
+                rule['inputs'] = list(chain.from_iterable(rule['inputs']))
+                rule['outputs'] = list(chain.from_iterable(rule['outputs']))
                 
             duplicate_rules = [rules for name, rules in count_rules.items() if len(rules) > 1]
 
@@ -595,6 +590,7 @@ class ContractParser:
 
             pat_add_quotes = r'KWD_ADD_QUOTE_HERE'
             jx_final = re.sub(pat_add_quotes, '"', remove_template_quotes)
+            jx_final = jx_final.replace('\'', '"')
         else:
             jx_final = json_rep
 
@@ -647,9 +643,10 @@ class ContractParser:
                 target_block.append("")
                 target_lines.append('\n'.join(target_block))
             else:
+                break
                 exec_name = os.path.basename(process.executable) if process.executable else f"pid_{pid}"
-                target_name = f"{exec_name}_{pid}".replace('.', '_').replace('-', '_')
-                all_targets.append(target_name)
+                #target_name = f"{exec_name}_{pid}".replace('.', '_').replace('-', '_')
+                #all_targets.append(target_name)
                 
                 input_files = []
                 
@@ -704,7 +701,11 @@ def main():
     global name_comprehension
     global dag_prune
 
-    dag_prune = args.dont_prune       
+    if not args.dont_prune:
+        dag_prune = False
+    else:
+        dag_prune = True
+
     name_comprehension = args.name_comprehension  
 
     with open(output_file_jx, 'w') as f:

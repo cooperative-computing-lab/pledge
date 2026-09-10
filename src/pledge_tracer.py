@@ -684,7 +684,7 @@ def print_file_tree(pid_tree, pid_dep, no_pid=False, skip_base_dirs=True, indent
 
         base_list = ['', 'dev', 'proc', 'sys', 'run', 'usr', 'etc', 'common', 'var']
 
-        mid_list = ['miniconda3']
+        mid_list = ['miniconda3', 'python3.10']
         #mid_list = []
 
         # Group paths by their root directory
