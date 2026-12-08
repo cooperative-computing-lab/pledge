@@ -580,21 +580,54 @@ class ContractParser:
                 if isinstance(obj, JxExpr):
                     return obj.expr
                 return super().default(obj)
-                
-        json_rep = json.dumps(jx_workflow, indent=2, cls=CustomEncoder)
 
-        if name_comprehension:
-            # need to do some non-standard json. no quotes around jx template expressions but add inside
-            pat_remove_quotes = r'"KWD_REMOVE_QUOTE_BEFORE(.*)KWD_REMOVE_QUOTE_AFTER"'
-            remove_template_quotes = re.sub(pat_remove_quotes, str(r'\1'), json_rep)
 
-            pat_add_quotes = r'KWD_ADD_QUOTE_HERE'
-            jx_final = re.sub(pat_add_quotes, '"', remove_template_quotes)
-            jx_final = jx_final.replace('\'', '"')
+        # wfformat stub
+        if False:
+            # output a wfformat json representation
+            # top level fields: name, description, createdAt, schemaVersion, author, workflow
+            wf_json = {
+                "name": 'wf_format_pledge',
+                "description": 'Workflow generated from contract file',
+                "createdAt": "2024-06-01T00:00:00Z",
+                "schemaVersion": "1.6",
+                "author": {"name" : "cthoma26", "email": "cthoma26"},
+                "workflow": {}
+            }
+
+            # workflow fields, specification, execution
+
+            # specification = tasks, files, metrics
+
+            metrics = {
+                "numberOfTasks": len(jx_workflow['rules']),
+                "numberOfFiles": len(set([f for rule in jx_workflow['rules'] for f in rule['inputs'] + rule['outputs']])),
+                "sumOfFileSizesInBytes": 123456,
+                "numberOfLevels": 10,
+                "minimumWidth": 3,
+                "maximumWidth": 18
+            }
+
+            # task name, id, children, inputfiles, outputfiles, parents
+
+            json_rep = json.dumps(wf_json, indent=2, cls=CustomEncoder)
+            
         else:
-            jx_final = json_rep
+            # output a jx workflow json representation            
+            json_rep = json.dumps(jx_workflow, indent=2, cls=CustomEncoder)
 
-        print(jx_final)
+            if name_comprehension:
+                # need to do some non-standard json. no quotes around jx template expressions but add inside
+                pat_remove_quotes = r'"KWD_REMOVE_QUOTE_BEFORE(.*)KWD_REMOVE_QUOTE_AFTER"'
+                remove_template_quotes = re.sub(pat_remove_quotes, str(r'\1'), json_rep)
+
+                pat_add_quotes = r'KWD_ADD_QUOTE_HERE'
+                jx_final = re.sub(pat_add_quotes, '"', remove_template_quotes)
+                jx_final = jx_final.replace('\'', '"')
+            else:
+                jx_final = json_rep
+
+            print(jx_final)
        
     
     def _find_makefile_targets(self) -> None:
@@ -680,6 +713,7 @@ class ContractParser:
 def main():
     parser = argparse.ArgumentParser(description='Parse contract files and generate Makefile dependencies')
     parser.add_argument('contract_file', help='Path to the contract file to analyze')
+    parser.add_argument('wf-format', action='store_true', help='Output a wfformat json representation')
     parser.add_argument('--name-comprehension', action='store_true', help='Use name comprehension for JX workflow generation')
     parser.add_argument('--dont-prune', action='store_false', help='Leave all created files as outputs, even if the task deletes them.')
     
